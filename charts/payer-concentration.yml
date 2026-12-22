@@ -1,0 +1,61 @@
+title: IAP Payer Concentration
+text: |
+  Share of in-app purchase revenue (gross, less IAP refunds and chargebacks)
+  that comes from the highest-spending payers, over all data loaded.
+source: games
+queries:
+  payers:
+    sql: |
+      WITH p AS (
+        SELECT x.player_id,
+          SUM(CASE WHEN x.transaction_type = 'iap' THEN x.gross_amount_usd ELSE -x.gross_amount_usd END) AS spend
+        FROM transactions x LEFT JOIN skus k USING (sku_id)
+        WHERE x.transaction_type = 'iap'
+           OR (x.transaction_type IN ('refund', 'chargeback') AND k.sku_category IN ('cosmetic', 'currency_pack'))
+        GROUP BY 1)
+      SELECT player_id, spend,
+             ROW_NUMBER() OVER (ORDER BY spend DESC, player_id) AS payer_rank,
+             COUNT(*) OVER () AS payer_count,
+             SUM(spend) OVER () AS total_spend
+      FROM p WHERE spend > 0
+  shares:
+    sql: |
+      SELECT g.label AS payer_group,
+             SUM(spend) FILTER (WHERE payer_rank <= CEIL(payer_count * g.pct)) / MAX(total_spend) AS revenue_share,
+             CAST(CEIL(MAX(payer_count) * g.pct) AS INTEGER) AS players
+      FROM {{ queries.payers.cache }}
+      CROSS JOIN (VALUES (0.01, 'Top 1%'), (0.05, 'Top 5%'), (0.10, 'Top 10%'), (0.20, 'Top 20%'), (0.50, 'Top 50%')) AS g(pct, label)
+      GROUP BY g.pct, g.label ORDER BY g.pct
+    formats:
+      revenue_share: percent
+  top:
+    sql: |
+      SELECT payer_rank AS rank, player_id AS player, spend AS iap_spend, spend / total_spend AS share_of_iap
+      FROM {{ queries.payers.cache }} ORDER BY payer_rank LIMIT 10
+    formats:
+      iap_spend: currency_full
+      share_of_iap: percent
+charts:
+  share_chart:
+    type: bar
+    title: Share of IAP Revenue by Payer Group
+    query: shares
+    x: payer_group
+    y: revenue_share
+    style:
+      orientation: horizontal
+    sort:
+      by: players
+  share_table:
+    type: table
+    title: Players in Each Group
+    query: shares
+  top_table:
+    type: table
+    title: Ten Highest-Spending Players
+    query: top
+rows:
+  - share_chart
+  - cols:
+      - share_table
+      - top_table

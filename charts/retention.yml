@@ -1,0 +1,56 @@
+title: Retention by Acquisition Channel
+text: |
+  A player counts as retained at day N if they played any session N or more days
+  after registering. Only players who registered at least N days before the last
+  session in the data are counted. Groups are small, so read the player counts.
+source: games
+queries:
+  retention:
+    sql: |
+      WITH p AS (
+        SELECT player_id, registered_at,
+               REPLACE(LOWER(TRIM(acquisition_channel)), ' ', '_') AS channel
+        FROM players),
+      last AS (SELECT player_id, MAX(session_start_at) AS last_at FROM play_sessions GROUP BY 1),
+      cutoff AS (SELECT MAX(session_start_at) AS end_at FROM play_sessions)
+      SELECT p.channel, d.days, 'Day ' || d.days AS horizon,
+             COUNT(*) AS players,
+             COUNT(*) FILTER (WHERE date_diff('day', p.registered_at, last.last_at) >= d.days) AS retained,
+             COUNT(*) FILTER (WHERE date_diff('day', p.registered_at, last.last_at) >= d.days) * 1.0 / COUNT(*) AS retention_rate
+      FROM p LEFT JOIN last USING (player_id)
+      CROSS JOIN (VALUES (1), (7), (30), (90)) AS d(days)
+      CROSS JOIN cutoff
+      WHERE date_diff('day', p.registered_at, cutoff.end_at) >= d.days
+      GROUP BY 1, 2 ORDER BY 2, 1
+    formats:
+      retention_rate: percent
+  head_to_head:
+    sql: SELECT * FROM {{ queries.retention.cache }} WHERE channel IN ('organic', 'paid_social') ORDER BY days, channel
+    formats:
+      retention_rate: percent
+charts:
+  compare:
+    type: bar
+    title: Organic vs Paid Social
+    query: head_to_head
+    x: horizon
+    y: retention_rate
+    color: channel
+  all_channels:
+    type: table
+    title: All Channels
+    query: retention
+    rows: [channel]
+    columns: [horizon]
+    values: [retention_rate]
+  counts:
+    type: table
+    title: Players Counted
+    query: retention
+    rows: [channel]
+    columns: [horizon]
+    values: [players]
+rows:
+  - compare
+  - all_channels
+  - counts

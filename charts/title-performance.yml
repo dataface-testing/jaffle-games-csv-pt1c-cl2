@@ -1,0 +1,73 @@
+title: Players and Net Revenue by Title
+text: |
+  Monthly active players (distinct players with a session) and net revenue
+  (gross less storefront fees, refunds and chargebacks), August 2025 to July 2026.
+  Months are UTC. The partial month of August 2026 is left out.
+source: games
+queries:
+  mau:
+    sql: |
+      SELECT date_trunc('month', s.session_start_at) AS month, t.title_name AS title,
+             COUNT(DISTINCT s.player_id) AS active_players
+      FROM play_sessions s JOIN titles t USING (title_id)
+      WHERE s.session_start_at < TIMESTAMP '2026-08-01'
+      GROUP BY 1, 2 ORDER BY 1, 2
+  revenue:
+    sql: |
+      WITH tx AS (
+        SELECT title_id,
+          (transaction_at AT TIME ZONE 'America/New_York') AT TIME ZONE 'UTC' AS at_utc,
+          CASE WHEN transaction_type IN ('refund', 'chargeback') THEN -1 ELSE 1 END
+            * (gross_amount_usd - platform_fee_usd) AS net
+        FROM transactions)
+      SELECT date_trunc('month', at_utc) AS month, t.title_name AS title, SUM(net) AS net_revenue
+      FROM tx JOIN titles t USING (title_id)
+      WHERE at_utc < TIMESTAMP '2026-08-01'
+      GROUP BY 1, 2 ORDER BY 1, 2
+    formats:
+      net_revenue: currency
+  by_title:
+    sql: |
+      WITH rev AS (
+        SELECT title_id,
+          SUM(CASE WHEN transaction_type IN ('refund', 'chargeback') THEN -1 ELSE 1 END
+              * (gross_amount_usd - platform_fee_usd)) AS net_revenue
+        FROM transactions
+        WHERE (transaction_at AT TIME ZONE 'America/New_York') AT TIME ZONE 'UTC' < TIMESTAMP '2026-08-01'
+        GROUP BY 1),
+      mau AS (
+        SELECT title_id, COUNT(DISTINCT (player_id, date_trunc('month', session_start_at))) / 12.0 AS avg_mau,
+               COUNT(DISTINCT player_id) AS players
+        FROM play_sessions WHERE session_start_at < TIMESTAMP '2026-08-01' GROUP BY 1)
+      SELECT t.title_name AS title, rev.net_revenue, mau.players, ROUND(mau.avg_mau, 1) AS average_mau
+      FROM titles t LEFT JOIN rev USING (title_id) LEFT JOIN mau USING (title_id)
+      ORDER BY rev.net_revenue DESC NULLS LAST
+    formats:
+      net_revenue: currency
+charts:
+  mau_trend:
+    type: line
+    title: Monthly Active Players
+    query: mau
+    x: month
+    y: active_players
+    color: title
+    style:
+      key:
+        type: legend
+  revenue_trend:
+    type: bar
+    title: Net Revenue by Month
+    query: revenue
+    x: month
+    y: net_revenue
+    color: title
+  title_table:
+    type: table
+    title: 12-Month Totals
+    subtitle: Average MAU divides player-months by 12, including months before a title launched
+    query: by_title
+rows:
+  - mau_trend
+  - revenue_trend
+  - title_table

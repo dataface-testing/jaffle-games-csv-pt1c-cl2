@@ -15,3 +15,11 @@ Reports leadership keeps asking for:
 - payer concentration (how much of IAP revenue the top players account for)
 - retention by acquisition channel (organic vs paid social)
 - release health: crash rate and engagement around each release
+
+## Boards
+
+The boards in `charts/` are published to dbt Charts Cloud:
+<https://dbtcharts.com/pt1c-02cl2/jaffle-games-csv-pt1c-cl2/>
+(org `pt1c-02cl2`, project `jaffle-games-csv-pt1c-cl2`). They read the CSVs in
+`data/` directly, so no warehouse connection is needed. To ship a change, push to
+`main`, then run `dct cloud project sync`.

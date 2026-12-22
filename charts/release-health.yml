@@ -1,0 +1,65 @@
+title: Release Health
+text: |
+  Each release compared with the 14 days before and after it on the same title.
+  Crash rate is the share of sessions flagged as crashed. Duplicate session rows
+  are removed, and sessions over 6 hours are left out of average length. Many
+  windows hold only a few sessions.
+source: games
+variables:
+  title_name:
+    label: Title
+    column: titles.title_name
+queries:
+  s:
+    sql: SELECT DISTINCT ON (session_id) * FROM play_sessions ORDER BY session_id
+  health:
+    sql: |
+      SELECT t.title_name AS title, r.app_version AS version, CAST(r.released_at AS DATE) AS released,
+             r.release_type AS type,
+             COUNT(s.session_id) FILTER (WHERE s.session_start_at < r.released_at) AS sessions_before,
+             AVG(CAST(s.crashed_flag AS INTEGER)) FILTER (WHERE s.session_start_at < r.released_at) AS crash_rate_before,
+             COUNT(s.session_id) FILTER (WHERE s.session_start_at >= r.released_at) AS sessions_after,
+             AVG(CAST(s.crashed_flag AS INTEGER)) FILTER (WHERE s.session_start_at >= r.released_at) AS crash_rate_after,
+             COUNT(DISTINCT s.player_id) FILTER (WHERE s.session_start_at >= r.released_at) AS players_after,
+             AVG(s.duration_seconds / 60.0) FILTER (WHERE s.session_start_at >= r.released_at AND s.duration_seconds <= 21600) AS avg_minutes_after
+      FROM releases r JOIN titles t USING (title_id)
+      LEFT JOIN {{ queries.s }}
+        ON s.title_id = r.title_id
+        AND s.session_start_at >= r.released_at - INTERVAL 14 DAY
+        AND s.session_start_at < r.released_at + INTERVAL 14 DAY
+      WHERE {{ filter('t.title_name', title_name) }}
+      GROUP BY ALL ORDER BY released DESC
+    formats:
+      crash_rate_before: percent
+      crash_rate_after: percent
+  monthly:
+    sql: |
+      SELECT date_trunc('month', s.session_start_at) AS month,
+             AVG(CAST(s.crashed_flag AS INTEGER)) AS crash_rate, COUNT(*) AS sessions
+      FROM {{ queries.s }} JOIN titles t USING (title_id)
+      WHERE s.session_start_at < TIMESTAMP '2026-08-01' AND {{ filter('t.title_name', title_name) }}
+      GROUP BY 1 ORDER BY 1
+    formats:
+      crash_rate: percent
+charts:
+  crash_trend:
+    type: line
+    title: Monthly Crash Rate
+    query: monthly
+    x: month
+    y: crash_rate
+  session_trend:
+    type: bar
+    title: Monthly Sessions
+    query: monthly
+    x: month
+    y: sessions
+  release_table:
+    type: table
+    title: Releases
+    query: health
+rows:
+  - cols:
+      - crash_trend
+      - session_trend
+  - release_table

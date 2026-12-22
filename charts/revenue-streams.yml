@@ -1,0 +1,47 @@
+title: Revenue by Stream
+text: |
+  Net revenue after storefront fees, refunds and chargebacks, August 2025 to
+  July 2026. Refunds and chargebacks come out of the stream of the item refunded.
+  DLC is shown as its own stream.
+source: games
+queries:
+  streams:
+    sql: |
+      WITH tx AS (
+        SELECT
+          (x.transaction_at AT TIME ZONE 'America/New_York') AT TIME ZONE 'UTC' AS at_utc,
+          CASE
+            WHEN x.transaction_type = 'premium_purchase' THEN 'Premium'
+            WHEN x.transaction_type = 'season_pass' OR k.sku_category = 'battle_pass' THEN 'Season pass'
+            WHEN x.transaction_type = 'dlc' OR k.sku_category = 'expansion' THEN 'DLC'
+            ELSE 'IAP'
+          END AS stream,
+          CASE WHEN x.transaction_type IN ('refund', 'chargeback') THEN -1 ELSE 1 END
+            * (x.gross_amount_usd - x.platform_fee_usd) AS net
+        FROM transactions x LEFT JOIN skus k USING (sku_id))
+      SELECT date_trunc('month', at_utc) AS month, stream, SUM(net) AS net_revenue
+      FROM tx WHERE at_utc < TIMESTAMP '2026-08-01'
+      GROUP BY 1, 2 ORDER BY 1, 2
+    formats:
+      net_revenue: currency
+  totals:
+    sql: SELECT stream, SUM(net_revenue) AS net_revenue FROM {{ queries.streams.cache }} GROUP BY 1 ORDER BY 2 DESC
+    formats:
+      net_revenue: currency
+charts:
+  monthly:
+    type: bar
+    title: Net Revenue by Month and Stream
+    query: streams
+    x: month
+    y: net_revenue
+    color: stream
+  total:
+    type: bar
+    title: 12-Month Net Revenue by Stream
+    query: totals
+    x: stream
+    y: net_revenue
+rows:
+  - monthly
+  - total
