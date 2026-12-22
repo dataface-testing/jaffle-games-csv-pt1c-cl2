@@ -39,7 +39,7 @@ queries:
         SELECT title_id, COUNT(DISTINCT (player_id, date_trunc('month', session_start_at))) / 12.0 AS avg_mau,
                COUNT(DISTINCT player_id) AS players
         FROM play_sessions WHERE session_start_at < TIMESTAMP '2026-08-01' GROUP BY 1)
-      SELECT t.title_name AS title, rev.net_revenue, mau.players, ROUND(mau.avg_mau, 1) AS average_mau
+      SELECT t.title_name AS title, rev.net_revenue, mau.players, ROUND(mau.avg_mau, 1) AS "average_MAU"
       FROM titles t LEFT JOIN rev USING (title_id) LEFT JOIN mau USING (title_id)
       ORDER BY rev.net_revenue DESC NULLS LAST
     formats:

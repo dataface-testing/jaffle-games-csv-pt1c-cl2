@@ -30,11 +30,11 @@ queries:
       revenue_share: percent
   top:
     sql: |
-      SELECT payer_rank AS rank, player_id AS player, spend AS iap_spend, spend / total_spend AS share_of_iap
+      SELECT payer_rank AS rank, player_id AS player, spend AS "IAP_spend", spend / total_spend AS "share_of_IAP"
       FROM {{ queries.payers.cache }} ORDER BY payer_rank LIMIT 10
     formats:
-      iap_spend: currency_full
-      share_of_iap: percent
+      IAP_spend: currency_full
+      share_of_IAP: percent
 charts:
   share_chart:
     type: bar
